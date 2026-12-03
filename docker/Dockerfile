@@ -15,7 +15,7 @@ RUN mvn clean package -P war
 
 # build image
 
-FROM jetty:11.0.17-jre17-eclipse-temurin
+FROM jetty:12.0-jre17-eclipse-temurin
 MAINTAINER Markus Sabadello <markus@danubetech.com>
 
 # install dependencies
@@ -23,12 +23,16 @@ MAINTAINER Markus Sabadello <markus@danubetech.com>
 USER root
 
 ADD ./lib/ /opt/lib
+# libindy's postinst registers the Sovrin apt repo via apt-key, which no longer exists
+# on current Ubuntu (exit 127). The repo is not needed here, so skip that script.
 RUN export DEBIAN_FRONTEND=noninteractive && \
     apt-get -y update && \
     apt-get install -y --no-install-recommends software-properties-common gnupg libsodium23 libzmq5 && \
     apt-get -y update && \
     dpkg -i /opt/lib/libssl1.1_1.1.1f-1ubuntu2_amd64.deb && \
-    dpkg -i /opt/lib/libindy_1.16.0-bionic_amd64.deb && \
+    dpkg --unpack /opt/lib/libindy_1.16.0-bionic_amd64.deb && \
+    rm -f /var/lib/dpkg/info/libindy.postinst && \
+    dpkg --configure libindy && \
     apt-get clean && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
 USER jetty
@@ -48,6 +52,8 @@ COPY --from=build --chown=jetty /opt/driver-did-indy/target/*.war /var/lib/jetty
 COPY --from=build --chown=jetty /opt/driver-did-indy/sovrin/ /var/lib/jetty/sovrin/
 
 # done
+
+RUN java -jar "$JETTY_HOME/start.jar" --add-modules=ee10-webapp,ee10-deploy
 
 EXPOSE 8080
 CMD java -Djetty.http.port=8080 -jar /usr/local/jetty/start.jar
